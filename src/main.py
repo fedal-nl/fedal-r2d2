@@ -3,6 +3,7 @@ import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from prometheus_fastapi_instrumentator import Instrumentator
 
 from src.api.v1 import router as api_v1_router
 from src.configs.logs import setup_logging
@@ -12,7 +13,14 @@ setup_logging()
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="R2D2 API", version="0.0.4")
-
+instrumentator = (
+    Instrumentator(
+        should_group_status_codes=False,
+        excluded_handlers=["/health", "/metrics"],
+    )
+    .instrument(app)
+    .expose(app, endpoint="/metrics", include_in_schema=False)
+)
 
 # Include CORS middleware
 app.add_middleware(
