@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 from starlette.requests import Request
 
 from src.enums import EmailStatus, FormStatus
@@ -65,7 +66,11 @@ def test_email_router_functions(monkeypatch) -> None:
         html="<p>Body</p>",
     )
     assert email_routers.send_user_email_route(
-        user_payload, object(), "Bearer aicentralhub-test-token"
+        user_payload,
+        object(),
+        HTTPAuthorizationCredentials(
+            scheme="Bearer", credentials="aicentralhub-test-token"
+        ),
     ) == {"id": 2, "status": EmailStatus.SENT}
     assert email_routers.get_sent_emails(object(), EmailStatus.SENT) == [
         EmailStatus.SENT

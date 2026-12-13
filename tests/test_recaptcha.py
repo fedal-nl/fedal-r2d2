@@ -1,9 +1,14 @@
 import httpx
 import pytest
 from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 
 from src.core.config import Settings
-from src.modules.recaptcha.service import RecaptchaVerifier, verify_captcha_token
+from src.modules.recaptcha.service import (
+    RecaptchaVerifier,
+    verify_captcha_or_api_token,
+    verify_captcha_token,
+)
 
 
 class FakeResponse:
@@ -15,7 +20,9 @@ class FakeResponse:
         if self.error:
             request = httpx.Request("POST", "https://example.com")
             response = httpx.Response(503, request=request)
-            raise httpx.HTTPStatusError("unavailable", request=request, response=response)
+            raise httpx.HTTPStatusError(
+                "unavailable", request=request, response=response
+            )
 
     def json(self):
         return self.payload
@@ -88,6 +95,42 @@ async def test_recaptcha_header_dependency_rejects_invalid_token(monkeypatch) ->
     with pytest.raises(HTTPException) as exc_info:
         await verify_captcha_token("Bearer invalid")
     assert exc_info.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_form_auth_accepts_configured_api_token(monkeypatch) -> None:
+    async def should_not_verify(self, token):
+        raise AssertionError("API_TOKEN should not be sent to Google")
+
+    monkeypatch.setattr(RecaptchaVerifier, "verify", should_not_verify)
+    credentials = HTTPAuthorizationCredentials(
+        scheme="Bearer", credentials="api-test-token"
+    )
+    assert await verify_captcha_or_api_token(credentials) is None
+
+
+@pytest.mark.asyncio
+async def test_form_auth_accepts_valid_captcha_token(monkeypatch) -> None:
+    async def valid(self, token):
+        return token == "captcha-token"
+
+    monkeypatch.setattr(RecaptchaVerifier, "verify", valid)
+    credentials = HTTPAuthorizationCredentials(
+        scheme="Bearer", credentials="captcha-token"
+    )
+    assert await verify_captcha_or_api_token(credentials) == "captcha-token"
+
+
+@pytest.mark.asyncio
+async def test_form_auth_rejects_invalid_captcha_token(monkeypatch) -> None:
+    async def invalid(self, token):
+        return False
+
+    monkeypatch.setattr(RecaptchaVerifier, "verify", invalid)
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="invalid")
+    with pytest.raises(HTTPException) as exc_info:
+        await verify_captcha_or_api_token(credentials)
+    assert exc_info.value.status_code == 401
 
 
 @pytest.mark.asyncio
