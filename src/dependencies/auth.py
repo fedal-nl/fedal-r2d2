@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from src.auth.models import User
 from src.auth.services import decode_access_token
-from src.core.config import get_email_api_token, get_settings
+from src.core.config import api_token_matches, get_email_api_token
 from src.core.database import get_db
 from src.modules.recaptcha.service import verify_captcha_token
 
@@ -23,8 +23,27 @@ bearer_scheme = HTTPBearer(auto_error=False)
 def validate_token(authorization: str = Header(None)):
     """Validate the provided API token."""
     logger.info("Validating legacy API token")
-    if authorization != f"Bearer {get_settings().api_token}":
+    scheme, separator, token = (authorization or "").partition(" ")
+    if (
+        not separator
+        or scheme.lower() != "bearer"
+        or not token
+        or not api_token_matches(token)
+    ):
         # logger.warning(f"Invalid API token provided: {authorization}")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid API token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return True
+
+
+def require_api_token(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+) -> bool:
+    """Validate API_TOKEN using a Swagger-visible HTTP Bearer security scheme."""
+    if credentials is None or not api_token_matches(credentials.credentials):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid API token",
@@ -75,7 +94,9 @@ def get_current_user(
 
 
 __all__ = [
+    "api_token_matches",
     "get_current_user",
+    "require_api_token",
     "validate_email_application_token",
     "validate_token",
     "verify_captcha_token",

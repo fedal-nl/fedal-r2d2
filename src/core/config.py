@@ -1,5 +1,6 @@
 import os
 import re
+import secrets
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -69,6 +70,14 @@ def get_email_api_token(application: str) -> str:
     if not token:
         raise ValueError(f"Missing email API token for '{normalized}': {variable_name}")
     return token
+
+
+def api_token_matches(token: str) -> bool:
+    """Return whether a supplied bearer credential matches the configured API token."""
+    configured_token = get_settings().api_token
+    if not configured_token:
+        return False
+    return secrets.compare_digest(token, configured_token)
 
 
 @lru_cache

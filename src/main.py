@@ -1,12 +1,13 @@
 # app/main.py
 import logging
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_fastapi_instrumentator import Instrumentator
 
 from src.api.v1 import router as api_v1_router
 from src.configs.logs import setup_logging
+from src.dependencies.auth import require_api_token
 
 # Setup logging
 setup_logging()
@@ -34,7 +35,7 @@ app.add_middleware(
 app.include_router(api_v1_router)
 
 
-@app.get("/")
+@app.get("/", dependencies=[Depends(require_api_token)])
 def read_root():
     return {"message": "Hello R2D2 services"}
 

@@ -456,10 +456,11 @@ registered user's address.
 | `GET` | `/api/v1/email/sent-emails?status=SENT` | List records filtered by delivery status |
 | `GET` | `/api/v1/email/all-emails` | List all email audit records |
 
-The send endpoint requires `Authorization: Bearer <API_TOKEN>`. In API v1, the
-three read endpoints do not require that token. Their records may contain
-message content and personal data, so restrict them with private networking or
-an authenticated API gateway and never expose them through a public frontend.
+The `/send-email` endpoint and the three email read endpoints require
+`Authorization: Bearer <API_TOKEN>`. The `/send-user-email` endpoint continues
+to require the application-specific bearer token (for example,
+`AICENTRALHUB_TOKEN`) so existing backend integrations remain compatible.
+Never expose these credentials through a public frontend.
 
 Every delivery attempt is stored in `public.email_logs`. The states used by the
 service include `SENDING`, `SENT`, and `FAILED`; successful records also contain
@@ -478,8 +479,18 @@ the Resend message ID.
 
 ## Form security
 
-reCAPTCHA remains required for form submission. Full tokens are never logged or
-stored; only a shortened audit representation is saved.
+`POST /api/v1/forms/zaansrecht` requires an `Authorization: Bearer <token>`
+header. The bearer value may be either a valid Google reCAPTCHA response token
+or the server-side `API_TOKEN`. reCAPTCHA tokens are verified with Google's
+siteverify service; invalid values are rejected. The `API_TOKEN` must never be
+embedded in the public Zaansrecht frontend. Full reCAPTCHA tokens are not
+logged or stored; only a shortened audit representation is saved.
+
+The root endpoint, form listing and status-update endpoints also require
+`API_TOKEN`. Health and metrics remain open for monitoring as agreed. Login,
+registration, token refresh, logout, and password-recovery endpoints are
+credential/token-entry flows and remain accessible without an API bearer
+token; they validate their own submitted credentials or refresh/reset tokens.
 
 ## Run with Docker
 

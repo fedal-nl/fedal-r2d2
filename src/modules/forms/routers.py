@@ -4,26 +4,42 @@ It leverages the FormService for business logic and database interactions.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from src.modules.forms.schemas import ZaansrechtFormCreate, ZaansrechtFormResponse, FormStatusUpdate, FormListResponse
+from src.modules.forms.schemas import (
+    ZaansrechtFormCreate,
+    ZaansrechtFormResponse,
+    FormStatusUpdate,
+    FormListResponse,
+)
 from sqlalchemy.orm import Session
 from src.core.database import get_db
-from src.modules.recaptcha.service import verify_captcha_token
+from src.modules.recaptcha.service import verify_captcha_or_api_token
 from src.modules.forms.service import FormService, FormSubmissionLogService
 from src.enums import FormStatus
+from src.dependencies.auth import require_api_token
 import logging
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-@router.post("/zaansrecht", response_model=ZaansrechtFormResponse)
+
+@router.post(
+    "/zaansrecht",
+    response_model=ZaansrechtFormResponse,
+    description=(
+        "Requires a Bearer credential: either a valid Google reCAPTCHA response "
+        "token or the server-configured API_TOKEN."
+    ),
+)
 async def create_zaansrecht_form(
     request: Request,
     form: ZaansrechtFormCreate,
     db: Session = Depends(get_db),
-    captcha_token: str = Depends(verify_captcha_token)
+    captcha_token: str | None = Depends(verify_captcha_or_api_token),
 ):
-    """Create a new Zaansrecht form submission."""
-    logger.info("Creating Zaansrecht captcha_token %s", captcha_token[:5])
+    """Create a form submission after API-token or reCAPTCHA verification."""
+    logger.info(
+        "Creating Zaansrecht form (reCAPTCHA verified: %s)", captcha_token is not None
+    )
     logger.debug("Request details ====================")
     logger.debug(f"Method: {request.method}")
     logger.debug(f"URL: {request.url}")
@@ -40,7 +56,7 @@ async def create_zaansrecht_form(
         logger.info("Created Zaansrecht form with ID %d", created_form.id)
         if not created_form:
             raise HTTPException(status_code=500, detail="Failed to create form")
-        
+
         # Log submission details
         log_service = FormSubmissionLogService(
             db,
@@ -49,7 +65,7 @@ async def create_zaansrecht_form(
             referrer=request.headers.get("referer"),
             x_forwarded_for=request.headers.get("x-forwarded-for"),
             x_real_ip=request.headers.get("x-real-ip"),
-            captcha_token=captcha_token
+            captcha_token=captcha_token,
         )
         log_service.log_form_submission()
         form_service.send_form_notification(created_form)
@@ -60,13 +76,17 @@ async def create_zaansrecht_form(
 
 
 @router.get("/", response_model=FormListResponse)
-def get_forms(request: Request, db: Session = Depends(get_db), status: FormStatus|None = None):
+def get_forms(
+    request: Request,
+    db: Session = Depends(get_db),
+    status: FormStatus | None = None,
+    authorization: bool = Depends(require_api_token),
+):
     """Retrieve all forms with a specific status or all forms if no status is provided."""
     logger.info("Retrieving forms with status: %s", status)
     logger.debug("Request details ====================")
     logger.debug(f"Method: {request.method}")
     logger.debug(f"URL: {request.url}")
-    logger.debug(f"Headers: {request.headers}")
     logger.debug(f"Client: {request.client}")
     logger.debug("===================================")
     form_service = FormService(db)
@@ -75,8 +95,14 @@ def get_forms(request: Request, db: Session = Depends(get_db), status: FormStatu
     forms = [ZaansrechtFormResponse.model_validate(form) for form in forms]
     return FormListResponse(forms=forms)
 
+
 @router.put("/{form_id}/status", response_model=ZaansrechtFormResponse)
-def update_form_status(form_id: int, status_update: FormStatusUpdate, db: Session = Depends(get_db)):
+def update_form_status(
+    form_id: int,
+    status_update: FormStatusUpdate,
+    db: Session = Depends(get_db),
+    authorization: bool = Depends(require_api_token),
+):
     """Update the status of a specific form."""
     form_service = FormService(db)
     updated_form = form_service.update_form_status(form_id, status_update.new_status)

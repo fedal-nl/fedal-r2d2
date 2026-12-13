@@ -5,9 +5,15 @@ from src.main import app
 
 
 def test_root() -> None:
-    response = TestClient(app).get("/")
+    response = TestClient(app).get(
+        "/", headers={"Authorization": "Bearer api-test-token"}
+    )
     assert response.status_code == 200
     assert response.json() == {"message": "Hello R2D2 services"}
+
+
+def test_root_requires_api_token() -> None:
+    assert TestClient(app).get("/").status_code == 401
 
 
 def test_health() -> None:
@@ -43,3 +49,33 @@ def test_song_endpoints_require_authentication() -> None:
     client = TestClient(app)
     assert client.get("/api/v1/spanglish/artists").status_code == 401
     assert client.get("/api/v1/spanglish/songs").status_code == 401
+
+
+def test_protected_endpoints_advertise_bearer_authentication_in_openapi() -> None:
+    schema = app.openapi()
+    form_post = schema["paths"]["/api/v1/forms/zaansrecht"]["post"]
+    assert form_post["security"]
+    assert "reCAPTCHA" in form_post["description"]
+    assert "API_TOKEN" in form_post["description"]
+    assert schema["paths"]["/api/v1/forms/"]["get"]["security"]
+    assert schema["paths"]["/api/v1/email/send-user-email"]["post"]["security"]
+    assert schema["paths"]["/api/v1/email/all-emails"]["get"]["security"]
+    assert "HTTPBearer" in schema["components"]["securitySchemes"]
+
+
+def test_health_monitoring_and_auth_entrypoints_remain_public_in_openapi() -> None:
+    schema = app.openapi()
+    assert "/health" in schema["paths"]
+    assert "security" not in schema["paths"]["/health"]["get"]
+    assert "/metrics" not in schema["paths"]
+    assert "security" not in schema["paths"]["/api/v1/auth/login"]["post"]
+
+
+def test_direct_calls_without_credentials_are_denied_for_protected_routes() -> None:
+    client = TestClient(app)
+    assert client.get("/api/v1/forms/").status_code == 401
+    assert (
+        client.put("/api/v1/forms/1/status", json={"new_status": "NEW"}).status_code
+        == 401
+    )
+    assert client.get("/api/v1/email/all-emails").status_code == 401
